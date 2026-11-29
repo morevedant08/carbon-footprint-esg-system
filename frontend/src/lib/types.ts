@@ -37,6 +37,7 @@ export interface Scope3PredictionResponse {
   used_real_financials: boolean;
   segment_reliability: SegmentReliability;
   reliability_tier: "high" | "medium" | "low" | string;
+  reliability_tier_basis?: string;
   reliability_note: string;
   no_better_than_average?: boolean;
   no_better_than_average_note?: string | null;

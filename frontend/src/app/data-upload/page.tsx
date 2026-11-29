@@ -368,14 +368,19 @@ Derichebourg SA,106987,15656,Infrastructure,France,3468900000,5256,1456314000,23
                       <td className="py-2.5 px-4 text-right">
                         <Pill
                           variant={
-                            p.segment_reliability.composite_r2 >= 0.55
+                            p.segment_reliability.reliability_tier === "high"
                               ? "high-reliability"
-                              : p.segment_reliability.composite_r2 >= 0.4
+                              : p.segment_reliability.reliability_tier === "medium"
                               ? "moderate-reliability"
                               : "low-reliability"
                           }
                           label={p.segment_reliability.reliability_tier}
                         />
+                        {p.reliability_tier_basis && (
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {p.reliability_tier_basis}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

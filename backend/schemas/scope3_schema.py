@@ -48,6 +48,7 @@ class Scope3PredictionResponse(BaseModel):
     used_real_financials: bool
     segment_reliability: SegmentReliability
     reliability_tier: str = "medium"  # "high" | "medium" | "low"
+    reliability_tier_basis: Optional[str] = None
     reliability_note: str = ""
     no_better_than_average: bool = False
     no_better_than_average_note: Optional[str] = None

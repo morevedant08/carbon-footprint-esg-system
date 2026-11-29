@@ -190,9 +190,18 @@ def _lookup_segment_reliability(
         components.append(rev_r2)
     composite_r2 = round(float(np.mean(components)), 3)
 
-    if composite_r2 >= 0.50:
+    # Reliability tier set by the weakest matched segment R2 (Round 6)
+    matched_segments = [(sector, sector_r2), (jurisdiction, jurisdiction_r2)]
+    if rev_r2 is not None:
+        matched_segments.append((rev_quartile, rev_r2))
+
+    _, weakest_r2 = min(matched_segments, key=lambda x: x[1])
+
+    if any(r2 < 0.10 for _, r2 in matched_segments):
+        tier = "low"
+    elif weakest_r2 >= 0.50:
         tier = "high"
-    elif composite_r2 >= 0.35:
+    elif weakest_r2 >= 0.30:
         tier = "medium"
     else:
         tier = "low"
@@ -346,31 +355,46 @@ def _calculate_single_prediction(req: Scope3PredictionRequest) -> Scope3Predicti
             f"Predictions for this group are statistically no better than using the group average."
         )
 
-    # Section 3.5: If company is above 95th percentile, force reliability tier to 'low'
-    tier = seg_rel.reliability_tier
+    # Reliability Tier Logic (Round 6 Rule, applied in order):
+    # 1. If extrapolation_warning is true: tier = "low"
+    # 2. Else if any matched segment R2 is below 0.10: tier = "low"
+    # 3. Else let weakest be the smallest matched segment R2:
+    #      weakest >= 0.50: tier = "high"
+    #      weakest >= 0.30: tier = "medium"
+    #      otherwise:       tier = "low"
+    matched_segments = [
+        (seg_rel.sector, seg_rel.sector_r2),
+        (seg_rel.jurisdiction, seg_rel.jurisdiction_r2),
+    ]
+    if seg_rel.revenue_quartile_r2 is not None:
+        matched_segments.append((f"Revenue Quartile: {seg_rel.revenue_quartile}", seg_rel.revenue_quartile_r2))
+
+    weakest_name, weakest_r2 = min(matched_segments, key=lambda x: x[1])
+
     if extrapolation_warning:
         tier = "low"
         seg_rel.reliability_tier = "low"
-
-    components_str = f"sector R² = {seg_rel.sector_r2:.3f}, jurisdiction R² = {seg_rel.jurisdiction_r2:.3f}"
-    if seg_rel.revenue_quartile_r2 is not None:
-        components_str += f", revenue quartile R² = {seg_rel.revenue_quartile_r2:.3f}"
-
-    if extrapolation_warning:
+        reliability_tier_basis = "extrapolation warning"
         reliability_note = (
-            f"Low segment reliability due to large-company extrapolation (composite R² = {seg_rel.composite_r2:.3f}; "
-            f"{extrapolation_note})"
+            f"Low segment reliability due to large-company extrapolation ({extrapolation_note})"
         )
     elif no_better_than_average:
+        tier = "low"
+        seg_rel.reliability_tier = "low"
+        reliability_tier_basis = "segment R2 below 0.10"
         reliability_note = (
-            f"No better than the average for this group (composite R² = {seg_rel.composite_r2:.3f}; "
-            f"{no_better_than_average_note})."
+            f"No better than the average for this group ({no_better_than_average_note})"
         )
     else:
-        reliability_note = (
-            f"{tier.capitalize()} segment reliability (composite R² = {seg_rel.composite_r2:.3f}, "
-            f"unweighted mean of {components_str})."
-        )
+        if weakest_r2 >= 0.50:
+            tier = "high"
+        elif weakest_r2 >= 0.30:
+            tier = "medium"
+        else:
+            tier = "low"
+        seg_rel.reliability_tier = tier
+        reliability_tier_basis = f"{tier.capitalize()} reliability: the weakest matched segment is {weakest_name} (R2 = {weakest_r2:.3f})."
+        reliability_note = f"{tier.capitalize()} reliability: the weakest matched segment is {weakest_name} (R2 = {weakest_r2:.3f})."
 
     return Scope3PredictionResponse(
         company_name=req.company_name,
@@ -387,6 +411,7 @@ def _calculate_single_prediction(req: Scope3PredictionRequest) -> Scope3Predicti
         has_financials_zero_mae=1.625,
         segment_reliability=seg_rel,
         reliability_tier=tier,
+        reliability_tier_basis=reliability_tier_basis,
         reliability_note=reliability_note,
         no_better_than_average=no_better_than_average,
         no_better_than_average_note=no_better_than_average_note,

@@ -466,7 +466,7 @@ export default function PredictionsPage() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {result.no_better_than_average ? (
                     <Pill
                       variant="low-reliability"
@@ -488,6 +488,11 @@ export default function PredictionsPage() {
                     variant="deterministic"
                     label={result.confidence_interval_level}
                   />
+                  {result.reliability_tier_basis && (
+                    <span className="text-xs text-slate-400">
+                      ({result.reliability_tier_basis})
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -695,6 +700,9 @@ export default function PredictionsPage() {
                         </span>
                         {" "}(unweighted mean of sector R² = {result.segment_reliability.sector_r2.toFixed(3)}, jurisdiction R² = {result.segment_reliability.jurisdiction_r2.toFixed(3)}
                         {result.segment_reliability.revenue_quartile_r2 != null ? `, revenue quartile R² = ${result.segment_reliability.revenue_quartile_r2.toFixed(3)}` : ""}).
+                      </div>
+                      <div>
+                        <strong>Reliability Tier:</strong> Set by the weakest matched segment R²{result.reliability_tier_basis ? ` (${result.reliability_tier_basis})` : ""}.
                       </div>
                       <div className="text-slate-400">
                         <strong>Financials Sensitivity:</strong> {result.used_real_financials ? "Verified corporate financials entered (has_financials = 1)." : "Financials blank (has_financials = 0, R² = 0.489, MAE = 1.63). Prediction falls back to training median revenue ($3.54B USD)."}
