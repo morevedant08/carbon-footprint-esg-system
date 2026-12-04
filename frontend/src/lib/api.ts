@@ -146,7 +146,22 @@ export const api = {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`Report generation failed: ${errorText || response.statusText}`);
+      let detail = `Report generation failed (${response.status}: ${response.statusText})`;
+      let candidates: string[] | undefined;
+      try {
+        const parsed = JSON.parse(errorText);
+        if (parsed.detail) detail = parsed.detail;
+        if (Array.isArray(parsed.candidates)) candidates = parsed.candidates;
+      } catch {
+        if (errorText) detail = errorText;
+      }
+      const err = new Error(detail) as Error & {
+        status?: number;
+        candidates?: string[];
+      };
+      err.status = response.status;
+      err.candidates = candidates;
+      throw err;
     }
 
     return response.blob();

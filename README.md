@@ -288,7 +288,19 @@ python -m unittest discover tests
 1. **Dashboard → Emissions Overview:** explore the real training data — emissions by sector, jurisdiction, and the model's reliability breakdown by segment.
 2. **Dashboard → Scope 3 Prediction:** enter a company's Scope 1/2, sector, jurisdiction, and optional financials to get a live prediction from the backend.
 3. **Dashboard → Logistics Optimization:** set a shipment batch size and emissions reduction target, run the optimizer, and see the recommended vehicle reassignment plan.
-4. **PDF Reports:** generate a full report with real charts, model comparison tables, and reliability breakdowns, optionally spotlighting one company.
+4. **PDF Reports:** generate a decision-support A4 PDF report (see [Report](#report) below).
+
+## Report
+
+`reports/report_generator.py` (exposed via `POST /reports/generate`) builds a minimal A4 PDF report directly from the `_clean` artifacts (`scope3_final_corrected_usd_clean.csv`, `full_model_comparison_clean.csv`, `model_reliability_by_segment_clean.csv`, `cogem_validation_clean.csv`, and `ml/model_artifacts/model_card.json`) without matplotlib charts or summed portfolio emissions:
+
+- **Company report (2 pages, when a company name is provided):**
+  - *Page 1:* Company metadata, reported Scope 1/2/3 disclosures vs. the live model Scope 3 estimate (`_calculate_single_prediction`) and 80% empirical range, reliability tier and basis, active warnings (extrapolation, low segment R², partial/missing financials), and fields used (`used_real_financials`).
+  - *Page 2:* Matched segment out-of-fold R² values, deployed XGBoost CV R² and Pladifes COGEM independent check summary, plus the four core data limitations (self-reported/unaudited data, mega-emitter under-prediction, heuristic reliability tiers, and non-validity for regulatory assurance).
+- **Portfolio summary (1–2 pages, when no company name is provided):** Dataset company/sector/jurisdiction counts (no aggregate Scope sums), the 7-model cross-validation table, the out-of-fold segment reliability table, and limitations.
+- **Provenance footer on every page:** Source CSV path, model artifact filename, training sample count, git commit hash (or `unknown`), and UTC generation timestamp.
+- **Company lookup rules:** Performs an exact (case-insensitive, trimmed) match on `company_name` first; if no exact match exists, falls back to a literal substring (`contains`) match. Zero matches return HTTP `404`; multiple non-exact matches return HTTP `409` with `{"detail": "...", "candidates": [...]}` (up to 10 names) rather than silently selecting the first match.
+- **Training-set note:** Companies looked up from the dataset belong to the model's training data, so those company-report estimates are optimistic and are not an out-of-sample test of the model.
 
 ## Known Limitations
 

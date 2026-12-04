@@ -2,14 +2,23 @@
 routes/reports.py
 
 Wraps the ReportLab PDF generation engine (reports/report_generator.py)
-behind POST /reports/generate.
+behind POST /reports/generate with exact/contains company lookup and
+temporary-file cleanup via BackgroundTasks.
 """
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
-from typing import Optional
 import os
+from typing import Optional
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from reports.report_generator import (
+    AmbiguousCompanyError,
+    CompanyNotFoundError,
+    build_report,
+    clean_download_filename,
+)
 
 router = APIRouter()
 
@@ -18,29 +27,57 @@ class ReportGenerateRequest(BaseModel):
     company_name: Optional[str] = None
 
 
+def _cleanup_temp_file(path: str) -> None:
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
 @router.post("/reports/generate")
-def generate_report(req: ReportGenerateRequest):
+def generate_report(req: ReportGenerateRequest, background_tasks: BackgroundTasks):
     """
-    Generates an audit-ready ESG PDF report using ReportLab and matplotlib.
-    Optionally filters/spotlights a specific company if provided.
-    Returns the compiled PDF file directly for download.
+    Generates a decision-support Scope 3 A4 PDF report using ReportLab.
+    - When company_name is omitted/empty, builds a 1-2 page portfolio model summary.
+    - When company_name is supplied, performs exact then contains lookup:
+      * 0 matches -> HTTP 404
+      * >1 non-exact matches -> HTTP 409 with {"detail": ..., "candidates": [...]}
+      * 1 match -> 2-page company report with live _calculate_single_prediction output.
+    Writes to a temporary file and removes it via BackgroundTasks after streaming.
     """
     try:
-        from reports.report_generator import build_report
-
-        filter_name = req.company_name if req.company_name and req.company_name.strip() else None
+        filter_name = (
+            req.company_name.strip()
+            if req.company_name and req.company_name.strip()
+            else None
+        )
         output_pdf_path = build_report(company_filter=filter_name)
 
         if not os.path.exists(output_pdf_path):
-            raise HTTPException(status_code=500, detail="Report generation failed to create PDF file.")
+            raise HTTPException(
+                status_code=500, detail="Report generation failed to create PDF file."
+            )
 
-        filename = os.path.basename(output_pdf_path)
+        background_tasks.add_task(_cleanup_temp_file, output_pdf_path)
+        download_name = clean_download_filename(filter_name)
 
         return FileResponse(
             path=output_pdf_path,
-            filename=filename,
+            filename=download_name,
             media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={"Content-Disposition": f'attachment; filename="{download_name}"'},
         )
+    except CompanyNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except AmbiguousCompanyError as e:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": str(e), "candidates": e.candidates[:10]},
+        )
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate ESG report: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Failed to generate Scope 3 report: {str(e)}"
+        )
